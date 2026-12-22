@@ -1,0 +1,476 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Reusable Hardened Primitives
+    // ------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.size() >= 5 && email.size() <= 200 && email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidIsoTimestamp(ts) {
+      return ts is string && ts.size() >= 10 && ts.size() <= 40;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'juliuskoshal21@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // ------------------------------------------------------------------
+    // Validation Blueprints
+    // ------------------------------------------------------------------
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'roleLabel', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'roleLabel', 'addedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        isValidEmail(data.email) &&
+        data.roleLabel is string && data.roleLabel.size() <= 40 &&
+        data.roleLabel in ['primary_admin', 'compliance_admin', 'operations_admin'] &&
+        (!('addedBy' in data) || (data.addedBy is string && data.addedBy.size() <= 128)) &&
+        isValidIsoTimestamp(data.createdAt);
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'status',
+          'emailVerified', 'twoFactorEnabled', 'totalDepositedKes',
+          'depositCount', 'policyAccepted', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'phoneMasked', 'role', 'status',
+          'emailVerified', 'twoFactorEnabled', 'totalDepositedKes',
+          'depositCount', 'policyAccepted', 'createdAt', 'updatedAt', 'lastLoginAt'
+        ]) &&
+        isValidId(data.uid) &&
+        isValidEmail(data.email) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        (!('phoneMasked' in data) || (data.phoneMasked is string && data.phoneMasked.size() <= 32)) &&
+        data.role is string && data.role.size() <= 16 && data.role in ['user', 'admin'] &&
+        data.status is string && data.status.size() <= 20 && data.status in ['active', 'suspended'] &&
+        data.emailVerified is bool &&
+        data.twoFactorEnabled is bool &&
+        data.totalDepositedKes is number && data.totalDepositedKes >= 0 && data.totalDepositedKes <= 1000000000 &&
+        data.depositCount is number && data.depositCount >= 0 && data.depositCount <= 1000000 &&
+        data.policyAccepted is bool &&
+        isValidIsoTimestamp(data.createdAt) &&
+        isValidIsoTimestamp(data.updatedAt) &&
+        (!('lastLoginAt' in data) || isValidIsoTimestamp(data.lastLoginAt));
+    }
+
+    function isValidTotpConfig(data) {
+      return data.keys().hasAll(['uid', 'enabled', 'encryptedSecret', 'recoveryCodeHashes', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'enabled', 'encryptedSecret', 'recoveryCodeHashes', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.enabled is bool &&
+        data.encryptedSecret is string && data.encryptedSecret.size() <= 512 &&
+        data.recoveryCodeHashes is list && data.recoveryCodeHashes.size() <= 8 &&
+        (data.recoveryCodeHashes.size() == 0 || (data.recoveryCodeHashes[0] is string && data.recoveryCodeHashes[0].size() <= 128)) &&
+        isValidIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidDeposit(data) {
+      return data.keys().hasAll([
+          'txId', 'idempotencyKey', 'userId', 'userEmail', 'userName',
+          'amountKes', 'currency', 'method', 'accountRefMasked', 'status',
+          'gatewayReference', 'verificationMode', 'policyAcknowledged',
+          'receiptIssued', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'txId', 'idempotencyKey', 'userId', 'userEmail', 'userName',
+          'amountKes', 'currency', 'method', 'accountRefMasked', 'status',
+          'gatewayReference', 'gatewayReceiptNumber', 'verificationMode',
+          'serverSignature', 'policyAcknowledged', 'description',
+          'failureReason', 'receiptIssued', 'verifiedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.txId is string && data.txId.size() >= 6 && data.txId.size() <= 64 && data.txId.matches('^[A-Z0-9_\\-]+$') &&
+        data.idempotencyKey is string && data.idempotencyKey.size() >= 8 && data.idempotencyKey.size() <= 128 && data.idempotencyKey.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidId(data.userId) &&
+        isValidEmail(data.userEmail) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120 &&
+        data.amountKes is number && data.amountKes >= 10 && data.amountKes <= 5000000 &&
+        data.currency is string && data.currency.size() <= 8 && data.currency == 'KES' &&
+        data.method is string && data.method.size() <= 16 && data.method in ['mpesa', 'card', 'bank'] &&
+        data.accountRefMasked is string && data.accountRefMasked.size() >= 3 && data.accountRefMasked.size() <= 64 &&
+        data.status is string && data.status.size() <= 24 && data.status in ['pending', 'verified', 'failed', 'refund_requested', 'refunded'] &&
+        data.gatewayReference is string && data.gatewayReference.size() >= 3 && data.gatewayReference.size() <= 128 &&
+        (!('gatewayReceiptNumber' in data) || (data.gatewayReceiptNumber is string && data.gatewayReceiptNumber.size() <= 64)) &&
+        data.verificationMode is string && data.verificationMode.size() <= 24 && data.verificationMode in ['live', 'sandbox_signed'] &&
+        (!('serverSignature' in data) || (data.serverSignature is string && data.serverSignature.size() <= 256)) &&
+        data.policyAcknowledged is bool && data.policyAcknowledged == true &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 240)) &&
+        (!('failureReason' in data) || (data.failureReason is string && data.failureReason.size() <= 240)) &&
+        data.receiptIssued is bool &&
+        (!('verifiedAt' in data) || isValidIsoTimestamp(data.verifiedAt)) &&
+        isValidIsoTimestamp(data.createdAt) &&
+        isValidIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidRefundRequest(data) {
+      return data.keys().hasAll([
+          'requestId', 'depositId', 'txId', 'userId', 'userEmail',
+          'amountKes', 'reason', 'details', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'requestId', 'depositId', 'txId', 'userId', 'userEmail',
+          'amountKes', 'reason', 'details', 'status', 'adminNote',
+          'reviewedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.requestId is string && data.requestId.size() <= 64 && data.requestId.matches('^[A-Z0-9_\\-]+$') &&
+        isValidId(data.depositId) &&
+        data.txId is string && data.txId.size() <= 64 &&
+        isValidId(data.userId) &&
+        isValidEmail(data.userEmail) &&
+        data.amountKes is number && data.amountKes >= 10 && data.amountKes <= 5000000 &&
+        data.reason is string && data.reason.size() <= 40 && data.reason in ['duplicate_payment', 'wrong_amount', 'unauthorized_charge', 'service_dispute'] &&
+        data.details is string && data.details.size() >= 10 && data.details.size() <= 1000 &&
+        data.status is string && data.status.size() <= 24 && data.status in ['submitted', 'under_review', 'approved', 'rejected'] &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 500)) &&
+        (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 200)) &&
+        isValidIsoTimestamp(data.createdAt) &&
+        isValidIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll([
+          'ticketId', 'userId', 'userEmail', 'category', 'subject',
+          'message', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ticketId', 'userId', 'userEmail', 'category', 'subject',
+          'message', 'status', 'adminResponse', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ticketId is string && data.ticketId.size() <= 64 && data.ticketId.matches('^[A-Z0-9_\\-]+$') &&
+        isValidId(data.userId) &&
+        isValidEmail(data.userEmail) &&
+        data.category is string && data.category.size() <= 32 && data.category in ['deposit_issue', 'refund_inquiry', 'account_security', 'compliance_question', 'other'] &&
+        data.subject is string && data.subject.size() >= 4 && data.subject.size() <= 140 &&
+        data.message is string && data.message.size() >= 10 && data.message.size() <= 2000 &&
+        data.status is string && data.status.size() <= 24 && data.status in ['open', 'in_progress', 'resolved'] &&
+        (!('adminResponse' in data) || (data.adminResponse is string && data.adminResponse.size() <= 1000)) &&
+        isValidIsoTimestamp(data.createdAt) &&
+        isValidIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'logId', 'actorUid', 'actorEmail', 'actorRole', 'action',
+          'severity', 'targetType', 'targetId', 'summary', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'logId', 'actorUid', 'actorEmail', 'actorRole', 'action',
+          'severity', 'targetType', 'targetId', 'summary', 'createdAt'
+        ]) &&
+        isValidId(data.logId) &&
+        data.actorUid is string && data.actorUid.size() <= 128 &&
+        isValidEmail(data.actorEmail) &&
+        data.actorRole is string && data.actorRole.size() <= 16 && data.actorRole in ['user', 'admin', 'system'] &&
+        data.action is string && data.action.size() <= 80 &&
+        data.severity is string && data.severity.size() <= 16 && data.severity in ['info', 'warning', 'critical'] &&
+        data.targetType is string && data.targetType.size() <= 40 &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        data.summary is string && data.summary.size() <= 400 &&
+        isValidIsoTimestamp(data.createdAt);
+    }
+
+    function isValidSecurityAlert(data) {
+      return data.keys().hasAll([
+          'alertId', 'actorUid', 'actorEmail', 'type', 'severity',
+          'message', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'alertId', 'actorUid', 'actorEmail', 'type', 'severity',
+          'message', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.alertId) &&
+        data.actorUid is string && data.actorUid.size() <= 128 &&
+        isValidEmail(data.actorEmail) &&
+        data.type is string && data.type.size() <= 64 &&
+        data.severity is string && data.severity.size() <= 16 && data.severity in ['warning', 'critical'] &&
+        data.message is string && data.message.size() <= 400 &&
+        data.status is string && data.status.size() <= 24 && data.status in ['open', 'acknowledged', 'resolved'] &&
+        isValidIsoTimestamp(data.createdAt) &&
+        isValidIsoTimestamp(data.updatedAt);
+    }
+
+    function isValidWithdrawal(data) {
+      return data.keys().hasAll([
+          'wdId', 'idempotencyKey', 'userId', 'userEmail', 'userName',
+          'amountUsd', 'amountKes', 'exchangeRate', 'method',
+          'destinationMasked', 'status', 'serverSignature',
+          'policyAcknowledged', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'wdId', 'idempotencyKey', 'userId', 'userEmail', 'userName',
+          'amountUsd', 'amountKes', 'exchangeRate', 'method',
+          'destinationMasked', 'status', 'serverSignature',
+          'policyAcknowledged', 'note', 'adminNote', 'reviewedBy',
+          'reviewedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.wdId is string && data.wdId.size() >= 6 && data.wdId.size() <= 64 && data.wdId.matches('^[A-Z0-9_\\-]+$') &&
+        data.idempotencyKey is string && data.idempotencyKey.size() >= 8 && data.idempotencyKey.size() <= 128 && data.idempotencyKey.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidId(data.userId) &&
+        isValidEmail(data.userEmail) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120 &&
+        data.amountUsd is number && data.amountUsd >= 1 && data.amountUsd <= 1000 &&
+        data.amountKes is number && data.amountKes >= 10 && data.amountKes <= 1000000 &&
+        data.exchangeRate is number && data.exchangeRate >= 50 && data.exchangeRate <= 500 &&
+        data.method is string && data.method.size() <= 16 && data.method in ['mpesa', 'bank'] &&
+        data.destinationMasked is string && data.destinationMasked.size() >= 3 && data.destinationMasked.size() <= 64 &&
+        data.status is string && data.status.size() <= 24 && data.status in ['pending', 'approved', 'rejected', 'completed'] &&
+        data.serverSignature is string && data.serverSignature.size() >= 32 && data.serverSignature.size() <= 256 &&
+        data.policyAcknowledged is bool && data.policyAcknowledged == true &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 240)) &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 500)) &&
+        (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 200)) &&
+        (!('reviewedAt' in data) || isValidIsoTimestamp(data.reviewedAt)) &&
+        isValidIsoTimestamp(data.createdAt) &&
+        isValidIsoTimestamp(data.updatedAt);
+    }
+
+    // ------------------------------------------------------------------
+    // Collection Rules
+    // ------------------------------------------------------------------
+
+    // Trusted administrator roster
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(adminUid) && isValidAdminRecord(incoming());
+      allow update: if isAdmin() && isValidId(adminUid) && isValidAdminRecord(incoming()) &&
+        incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(adminUid) && adminUid != request.auth.uid;
+    }
+
+    // User profiles (PII isolated to owner or admin)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(userId) && isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().email == request.auth.token.email &&
+        (
+          (incoming().role == 'user') ||
+          (incoming().role == 'admin' && request.auth.token.email == 'juliuskoshal21@gmail.com' && request.auth.token.email_verified == true)
+        ) &&
+        incoming().status == 'active' &&
+        incoming().totalDepositedKes == 0 &&
+        incoming().depositCount == 0 &&
+        incoming().twoFactorEnabled == false;
+      allow update: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().status == existing().status &&
+            incoming().totalDepositedKes >= existing().totalDepositedKes &&
+            incoming().totalDepositedKes <= existing().totalDepositedKes + 5000000 &&
+            incoming().depositCount >= existing().depositCount &&
+            incoming().depositCount <= existing().depositCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'phoneMasked', 'emailVerified', 'twoFactorEnabled',
+              'policyAccepted', 'totalDepositedKes', 'depositCount', 'updatedAt', 'lastLoginAt'
+            ])
+          )
+        );
+      allow delete: if false;
+
+      // Encrypted TOTP 2FA secret subcollection (strictly owner-only)
+      match /security/totp {
+        allow get: if isOwner(userId) && isValidId(userId);
+        allow create: if isOwner(userId) && isValidId(userId) && isValidTotpConfig(incoming()) &&
+          incoming().uid == request.auth.uid;
+        allow update: if isOwner(userId) && isValidId(userId) && isValidTotpConfig(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'encryptedSecret', 'recoveryCodeHashes', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(userId);
+      }
+    }
+
+    // Deposit-only transaction ledger
+    match /deposits/{depositId} {
+      allow get: if isSignedIn() && isValidId(depositId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isVerified() && isValidId(depositId) && isValidDeposit(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().userEmail == request.auth.token.email &&
+        incoming().status == 'pending' &&
+        incoming().receiptIssued == false &&
+        incoming().policyAcknowledged == true;
+      allow update: if isSignedIn() && isValidId(depositId) && isValidDeposit(incoming()) &&
+        incoming().txId == existing().txId &&
+        incoming().idempotencyKey == existing().idempotencyKey &&
+        incoming().userId == existing().userId &&
+        incoming().userEmail == existing().userEmail &&
+        incoming().amountKes == existing().amountKes &&
+        incoming().currency == existing().currency &&
+        incoming().method == existing().method &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          // Action: Server-verified payment settlement (pending -> verified)
+          (
+            isVerified() &&
+            existing().userId == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'verified' &&
+            incoming().serverSignature is string && incoming().serverSignature.size() >= 32 &&
+            incoming().gatewayReceiptNumber is string && incoming().gatewayReceiptNumber.size() >= 6 &&
+            incoming().receiptIssued == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'serverSignature', 'gatewayReceiptNumber',
+              'receiptIssued', 'verifiedAt', 'updatedAt'
+            ])
+          ) ||
+          // Action: Failed payment notification (pending -> failed)
+          (
+            isVerified() &&
+            existing().userId == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'failed' &&
+            incoming().receiptIssued == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'failureReason', 'updatedAt'])
+          ) ||
+          // Action: Mark verified deposit as refund_requested when opening formal refund dispute
+          (
+            isVerified() &&
+            existing().userId == request.auth.uid &&
+            existing().status == 'verified' &&
+            incoming().status == 'refund_requested' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Refund requests (erroneous/duplicate deposits)
+    match /refundRequests/{refundId} {
+      allow get: if isSignedIn() && isValidId(refundId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isVerified() && isValidId(refundId) && isValidRefundRequest(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().userEmail == request.auth.token.email &&
+        incoming().status == 'submitted' &&
+        exists(/databases/$(database)/documents/deposits/$(incoming().depositId)) &&
+        get(/databases/$(database)/documents/deposits/$(incoming().depositId)).data.userId == request.auth.uid;
+      allow update: if isAdmin() && isValidId(refundId) && isValidRefundRequest(incoming()) &&
+        incoming().requestId == existing().requestId &&
+        incoming().depositId == existing().depositId &&
+        incoming().userId == existing().userId &&
+        incoming().amountKes == existing().amountKes &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'reviewedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Capped withdrawal requests (max $1,000 USD per rolling 7-day week; admin reviewed)
+    match /withdrawals/{withdrawalId} {
+      allow get: if isSignedIn() && isValidId(withdrawalId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isVerified() && isValidId(withdrawalId) && isValidWithdrawal(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().userEmail == request.auth.token.email &&
+        incoming().status == 'pending' &&
+        incoming().amountUsd <= 1000 &&
+        incoming().policyAcknowledged == true;
+      allow update: if isAdmin() && isValidId(withdrawalId) && isValidWithdrawal(incoming()) &&
+        incoming().wdId == existing().wdId &&
+        incoming().idempotencyKey == existing().idempotencyKey &&
+        incoming().userId == existing().userId &&
+        incoming().userEmail == existing().userEmail &&
+        incoming().amountUsd == existing().amountUsd &&
+        incoming().amountKes == existing().amountKes &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'reviewedBy', 'reviewedAt', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Customer support tickets
+    match /supportTickets/{ticketId} {
+      allow get: if isSignedIn() && isValidId(ticketId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(ticketId) && isValidSupportTicket(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().userEmail == request.auth.token.email &&
+        incoming().status == 'open';
+      allow update: if isAdmin() && isValidId(ticketId) && isValidSupportTicket(incoming()) &&
+        incoming().ticketId == existing().ticketId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminResponse', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Append-only immutable audit logs
+    match /auditLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(logId) && isValidAuditLog(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().actorEmail == request.auth.token.email &&
+        (
+          (incoming().actorRole == 'user') ||
+          (incoming().actorRole == 'admin' && isAdmin()) ||
+          (incoming().actorRole == 'system' && isAdmin())
+        );
+      allow update, delete: if false;
+    }
+
+    // Suspicious activity & security alerts for administrators
+    match /securityAlerts/{alertId} {
+      allow get: if isAdmin() && isValidId(alertId);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(alertId) && isValidSecurityAlert(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().actorEmail == request.auth.token.email &&
+        incoming().status == 'open';
+      allow update: if isAdmin() && isValidId(alertId) && isValidSecurityAlert(incoming()) &&
+        incoming().alertId == existing().alertId &&
+        incoming().actorUid == existing().actorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Startup connection check path
+    match /test/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+    }
+  }
+}

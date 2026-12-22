@@ -1,0 +1,659 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator access entry used for server-enforced RBAC checks in Firestore rules.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "roleLabel": {
+          "type": "string",
+          "enum": ["primary_admin", "compliance_admin", "operations_admin"],
+          "maxLength": 40
+        },
+        "addedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "roleLabel", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered Deposit Hub user profile and non-sensitive aggregate deposit totals.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "phoneMasked": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin"],
+          "maxLength": 16
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended"],
+          "maxLength": 20
+        },
+        "emailVerified": {
+          "type": "boolean"
+        },
+        "twoFactorEnabled": {
+          "type": "boolean"
+        },
+        "totalDepositedKes": {
+          "type": "number"
+        },
+        "depositCount": {
+          "type": "number"
+        },
+        "policyAccepted": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "status",
+        "emailVerified",
+        "twoFactorEnabled",
+        "totalDepositedKes",
+        "depositCount",
+        "policyAccepted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserSecurityTotp": {
+      "title": "UserSecurityTotp",
+      "description": "Encrypted TOTP 2FA configuration stored strictly under the owner's private security subcollection.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "encryptedSecret": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "recoveryCodeHashes": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "enabled", "encryptedSecret", "recoveryCodeHashes", "updatedAt"]
+    },
+    "Deposit": {
+      "title": "Deposit",
+      "description": "Deposit-only transaction ledger entry verified via server-side payment confirmation.",
+      "type": "object",
+      "properties": {
+        "txId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 64,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "userName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "amountKes": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["KES"],
+          "maxLength": 8
+        },
+        "method": {
+          "type": "string",
+          "enum": ["mpesa", "card", "bank"],
+          "maxLength": 16
+        },
+        "accountRefMasked": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "verified", "failed", "refund_requested", "refunded"],
+          "maxLength": 24
+        },
+        "gatewayReference": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "gatewayReceiptNumber": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "verificationMode": {
+          "type": "string",
+          "enum": ["live", "sandbox_signed"],
+          "maxLength": 24
+        },
+        "serverSignature": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "policyAcknowledged": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "failureReason": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "receiptIssued": {
+          "type": "boolean"
+        },
+        "verifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "txId",
+        "idempotencyKey",
+        "userId",
+        "userEmail",
+        "userName",
+        "amountKes",
+        "currency",
+        "method",
+        "accountRefMasked",
+        "status",
+        "gatewayReference",
+        "verificationMode",
+        "policyAcknowledged",
+        "receiptIssued",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RefundRequest": {
+      "title": "RefundRequest",
+      "description": "Formal refund review request for duplicate or erroneous deposits (not a withdrawal).",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "depositId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "txId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "amountKes": {
+          "type": "number"
+        },
+        "reason": {
+          "type": "string",
+          "enum": ["duplicate_payment", "wrong_amount", "unauthorized_charge", "service_dispute"],
+          "maxLength": 40
+        },
+        "details": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["submitted", "under_review", "approved", "rejected"],
+          "maxLength": 24
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "requestId",
+        "depositId",
+        "txId",
+        "userId",
+        "userEmail",
+        "amountKes",
+        "reason",
+        "details",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer support inquiry linked to a registered user account.",
+      "type": "object",
+      "properties": {
+        "ticketId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "category": {
+          "type": "string",
+          "enum": ["deposit_issue", "refund_inquiry", "account_security", "compliance_question", "other"],
+          "maxLength": 32
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 140
+        },
+        "message": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 2000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "in_progress", "resolved"],
+          "maxLength": 24
+        },
+        "adminResponse": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ticketId",
+        "userId",
+        "userEmail",
+        "category",
+        "subject",
+        "message",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only immutable audit log entry for compliance, security, and administrator oversight.",
+      "type": "object",
+      "properties": {
+        "logId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "actorEmail": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["user", "admin", "system"],
+          "maxLength": 16
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["info", "warning", "critical"],
+          "maxLength": 16
+        },
+        "targetType": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "targetId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "logId",
+        "actorUid",
+        "actorEmail",
+        "actorRole",
+        "action",
+        "severity",
+        "targetType",
+        "targetId",
+        "summary",
+        "createdAt"
+      ]
+    },
+    "SecurityAlert": {
+      "title": "SecurityAlert",
+      "description": "Suspicious activity alert visible to administrators for review and resolution.",
+      "type": "object",
+      "properties": {
+        "alertId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "actorEmail": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "type": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["warning", "critical"],
+          "maxLength": 16
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "acknowledged", "resolved"],
+          "maxLength": 24
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "alertId",
+        "actorUid",
+        "actorEmail",
+        "type",
+        "severity",
+        "message",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Withdrawal": {
+      "title": "Withdrawal",
+      "description": "Capped withdrawal request (max $1,000 USD per rolling 7-day week) subject to administrator review.",
+      "type": "object",
+      "properties": {
+        "wdId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 64,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "userName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "amountUsd": {
+          "type": "number"
+        },
+        "amountKes": {
+          "type": "number"
+        },
+        "exchangeRate": {
+          "type": "number"
+        },
+        "method": {
+          "type": "string",
+          "enum": ["mpesa", "bank"],
+          "maxLength": 16
+        },
+        "destinationMasked": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected", "completed"],
+          "maxLength": 24
+        },
+        "serverSignature": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "policyAcknowledged": {
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "wdId",
+        "idempotencyKey",
+        "userId",
+        "userEmail",
+        "userName",
+        "amountUsd",
+        "amountKes",
+        "exchangeRate",
+        "method",
+        "destinationMasked",
+        "status",
+        "serverSignature",
+        "policyAcknowledged",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "AdminRecord" },
+      "description": "Trusted administrator lookup table"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Registered user profile and deposit totals (PII isolated to owner or admin)"
+    },
+    "/users/{userId}/security/totp": {
+      "schema": { "$ref": "UserSecurityTotp" },
+      "description": "Encrypted TOTP 2FA secret and hashed recovery codes (owner-only)"
+    },
+    "/deposits/{depositId}": {
+      "schema": { "$ref": "Deposit" },
+      "description": "Deposit-only transaction ledger (immutable after terminal state)"
+    },
+    "/refundRequests/{refundId}": {
+      "schema": { "$ref": "RefundRequest" },
+      "description": "Refund review requests for duplicate or erroneous deposits"
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "Withdrawal" },
+      "description": "Capped withdrawal requests (max $1,000 USD per rolling 7-day week)"
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "SupportTicket" },
+      "description": "Customer support inquiries and admin responses"
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "AuditLog" },
+      "description": "Append-only immutable audit trail"
+    },
+    "/securityAlerts/{alertId}": {
+      "schema": { "$ref": "SecurityAlert" },
+      "description": "Administrator alerts for suspicious or high-risk activity"
+    }
+  }
+}
